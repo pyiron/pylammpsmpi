@@ -7,7 +7,7 @@ dependencies:
 - numpy =2.5.3
 - mpi4py =4.1.2
 - executorlib =1.11.0
-- ase =3.29.0
+- ase =3.30.0
 - scipy =1.18.1
 - pytorch-cpu =2.12.1
 - hatchling =1.33.0
