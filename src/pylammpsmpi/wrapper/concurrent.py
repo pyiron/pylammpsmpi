@@ -1,6 +1,7 @@
 # Copyright (c) Max-Planck-Institut für Eisenforschung GmbH - Computational Materials Design (CM) Department
 # Distributed under the terms of "New BSD License", see the LICENSE file.
 
+import atexit
 import contextlib
 import os
 from concurrent.futures import Future
@@ -29,17 +30,29 @@ def init_function():
     class ParallelLammps:
         def __init__(self):
             self._job = None
+            self._lib = None
 
         def start(self, argument_lst):
             args = []
             if len(argument_lst) > 0:
                 args.extend(argument_lst)
             self._job = lammps(cmdargs=args)
+            self._lib = self._job.lib
 
         def shutdown(self):
             if self._job is not None:
                 self._job.close()
                 self._job = None
+
+        def finalize(self):
+            # Kokkos has to be finalized before the process exits, otherwise its
+            # static device instances are destroyed after the CUDA runtime has been
+            # unloaded and the process aborts. It cannot be re-initialized, so this
+            # only runs when the worker process exits.
+            self.shutdown()
+            if self._lib is not None and hasattr(self._lib, "lammps_kokkos_finalize"):
+                self._lib.lammps_kokkos_finalize()
+            self._lib = None
 
         def command(self, input_dict):
             output = select_cmd(input_dict["command"])(
@@ -50,7 +63,9 @@ def init_function():
             else:
                 return True
 
-    return {"lmp": ParallelLammps()}
+    lmp = ParallelLammps()
+    atexit.register(lmp.finalize)
+    return {"lmp": lmp}
 
 
 def call_function_lmp(lmp, input_dict):
