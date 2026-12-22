@@ -1,10 +1,12 @@
 import os
 import sys
 import unittest
+from unittest import mock
 
 import numpy as np
 
 from pylammpsmpi import LammpsConcurrent
+from pylammpsmpi.wrapper.concurrent import init_function
 
 try:
     import lammps.mliap  # noqa: F401
@@ -311,6 +313,34 @@ thermo          5
         finally:
             self.lmp.command("clear").result()
             self.lmp.file(self.lammps_file).result()
+
+
+class TestWorkerFinalize(unittest.TestCase):
+    def test_finalize_closes_and_finalizes_kokkos(self):
+        lmp = init_function()["lmp"]
+        lmp.start(argument_lst=["-screen", "none", "-log", "none"])
+        lib = mock.Mock(spec=["lammps_kokkos_finalize"])
+        lmp._lib = lib
+        lmp.finalize()
+        lib.lammps_kokkos_finalize.assert_called_once_with()
+        self.assertIsNone(lmp._job)
+        self.assertIsNone(lmp._lib)
+        lmp.finalize()
+
+    def test_finalize_without_kokkos_symbol(self):
+        lmp = init_function()["lmp"]
+        lmp.start(argument_lst=["-screen", "none", "-log", "none"])
+        lmp._lib = mock.Mock(spec=[])
+        lmp.finalize()
+        self.assertIsNone(lmp._job)
+        self.assertIsNone(lmp._lib)
+
+    def test_finalize_real_library(self):
+        lmp = init_function()["lmp"]
+        lmp.start(argument_lst=["-screen", "none", "-log", "none"])
+        lmp.finalize()
+        self.assertIsNone(lmp._job)
+        self.assertIsNone(lmp._lib)
 
 
 if __name__ == "__main__":
