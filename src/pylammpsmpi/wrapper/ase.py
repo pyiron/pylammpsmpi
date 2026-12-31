@@ -151,6 +151,7 @@ class LammpsASELibrary:
         Args:
             cell (np.ndarray): The cell vectors.
         """
+        was_skewed = cell_is_skewed(cell=self._prism.cell, tolerance=1.0e-8)
         self._prism = Prism(cell)
         lx, ly, lz, xy, xz, yz = self._prism.get_lammps_prism()
         if not _check_ortho_prism(prism=self._prism):
@@ -160,7 +161,6 @@ class LammpsASELibrary:
             )
 
         is_skewed = cell_is_skewed(cell=cell, tolerance=1.0e-8)
-        was_skewed = cell_is_skewed(cell=self._structure.cell, tolerance=1.0e-8)
 
         if is_skewed:
             if not was_skewed:

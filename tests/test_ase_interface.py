@@ -325,6 +325,37 @@ class TestLammpsASELibrary(unittest.TestCase):
         commands = self._launch_commands()
         self.assertFalse(any("--oversubscribe" in command for command in commands))
 
+    def test_interactive_cells_setter_sequence(self):
+        cell_ortho = bulk("Al", cubic=True).repeat([2, 2, 2]).cell.array
+        cell_skewed = cell_ortho.copy()
+        cell_skewed[1, 0] = 0.5
+        cells = {"ortho": cell_ortho, "skewed": cell_skewed}
+        for start, sequence in [
+            ("ortho", ["skewed", "skewed", "ortho", "ortho", "skewed"]),
+            ("skewed", ["ortho", "ortho", "skewed", "ortho"]),
+        ]:
+            structure = bulk("Al", cubic=True).repeat([2, 2, 2])
+            structure.set_cell(cells[start], scale_atoms=True)
+            with LammpsASELibrary() as lmp:
+                lmp.interactive_structure_setter(
+                    structure=structure,
+                    units="lj",
+                    dimension=3,
+                    boundary="p p p",
+                    atom_style="atomic",
+                    el_eam_lst=["Al"],
+                    calc_md=False,
+                )
+                lmp.interactive_lib_command("pair_style lj/cut 6.0")
+                lmp.interactive_lib_command("pair_coeff 1 1 1.0 1.0 4.04")
+                for i, name in enumerate(sequence):
+                    with self.subTest(start=start, step=i, cell=name):
+                        lmp.interactive_cells_setter(cell=cells[name])
+                        lmp.interactive_lib_command("run 0")
+                        self.assertTrue(
+                            np.allclose(lmp.interactive_cells_getter(), cells[name])
+                        )
+
     def test_interactive_indices_setter(self):
         lmp = LammpsASELibrary(
             working_directory=None,
