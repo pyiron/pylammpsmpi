@@ -124,20 +124,21 @@ def extract_atom(job, funct_args):
         val = job.extract_atom(name, atom_properties[name]["type"])
     except ValueError:
         return []
-    # this is per atom quantity - so get
-    # number of atoms - first dimension
-    natoms = job.get_natoms()
+    # this is per atom quantity and each process only stores the atoms
+    # in its own domain - first dimension
+    nlocal = job.extract_setting("nlocal")
     # second dim is from dict
     dim = atom_properties[name]["dim"]
     data = []
     if dim > 1:
-        for i in range(int(natoms)):
+        for i in range(nlocal):
             dummy = [val[i][x] for x in range(dim)]
             data.append(dummy)
     else:
-        data = [val[x] for x in range(int(natoms))]
+        data = [val[x] for x in range(nlocal)]
 
-    return np.array(data)
+    # same order of the atoms as in extract_compute()
+    return np.array(_gather_data_from_all_processors(data=data))
 
 
 def extract_fix(job, funct_args):

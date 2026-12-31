@@ -38,6 +38,8 @@ class TestLocalLammpsLibrary(unittest.TestCase):
 
         ids = self.lmp.extract_atom("id")
         self.assertEqual(len(ids), 256)
+        # every atom once, not only the atoms and ghost atoms of one process
+        self.assertEqual(sorted(ids), list(range(1, 257)))
 
     def test_extract_compute_global(self):
         compute_temp = self.lmp.extract_compute("1", 0, 0)
