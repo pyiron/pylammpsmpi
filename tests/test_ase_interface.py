@@ -10,6 +10,7 @@ from ase.atoms import Atoms
 from ase.build import bulk
 from ase.calculators.lammps.coordinatetransform import Prism
 from ase.constraints import FixAtoms, FixCom, FixedPlane
+from executorlib import SingleNodeExecutor
 
 from pylammpsmpi import LammpsASELibrary, LammpsLibrary
 from pylammpsmpi.wrapper.ase import (
@@ -22,6 +23,7 @@ from pylammpsmpi.wrapper.ase import (
     get_structure_indices,
     set_selective_dynamics,
 )
+from pylammpsmpi.wrapper.concurrent import init_function
 
 
 def _mpiexec_is_openmpi():
@@ -324,6 +326,63 @@ class TestLammpsASELibrary(unittest.TestCase):
     def test_oversubscribe_default_not_in_mpiexec_command(self):
         commands = self._launch_commands()
         self.assertFalse(any("--oversubscribe" in command for command in commands))
+
+    def _set_displaced_structure(self, lmp, cubic):
+        structure = bulk("Al", cubic=cubic).repeat([3, 3, 3])
+        structure.rattle(0.15, seed=1)
+        lmp.interactive_structure_setter(
+            structure=structure,
+            units="lj",
+            dimension=3,
+            boundary="p p p",
+            atom_style="atomic",
+            el_eam_lst=["Al"],
+            calc_md=False,
+        )
+        lmp.interactive_lib_command("pair_style lj/cut 6.0")
+        lmp.interactive_lib_command("pair_coeff 1 1 1.0 1.0 4.04")
+        lmp.interactive_lib_command("run 0")
+        return structure
+
+    def test_interactive_stress_getter_parallel(self):
+        for cubic in [True, False]:
+            with self.subTest(cubic=cubic):
+                with LammpsASELibrary() as lmp:
+                    self._set_displaced_structure(lmp=lmp, cubic=cubic)
+                    stress_serial = lmp.interactive_stress_getter()
+                with LammpsASELibrary(cores=2, hostname_localhost=True) as lmp:
+                    self._set_displaced_structure(lmp=lmp, cubic=cubic)
+                    stress_parallel = lmp.interactive_stress_getter()
+                self.assertGreater(np.abs(stress_serial).max(), 0.0)
+                self.assertTrue(
+                    np.allclose(stress_parallel, stress_serial, rtol=1e-6, atol=0.0)
+                )
+
+    def test_executor_with_one_core(self):
+        def calculate(lmp):
+            structure = self._set_displaced_structure(lmp=lmp, cubic=True)
+            lmp.interactive_positions_setter(positions=structure.positions + 0.1)
+            lmp.interactive_indices_setter(
+                indices=np.zeros(len(structure), dtype=int), el_eam_lst=["Al"]
+            )
+            return [
+                lmp.interactive_positions_getter(),
+                lmp.interactive_indices_getter(),
+                lmp.interactive_stress_getter(),
+            ]
+
+        with LammpsASELibrary() as lmp:
+            results_serial = calculate(lmp=lmp)
+        with SingleNodeExecutor(
+            block_allocation=True,
+            max_workers=1,
+            init_function=init_function,
+            hostname_localhost=True,
+        ) as exe:
+            with LammpsASELibrary(cores=1, executor=exe) as lmp:
+                results_executor = calculate(lmp=lmp)
+        for serial, executor in zip(results_serial, results_executor):
+            self.assertTrue(np.allclose(executor, serial, atol=1e-14))
 
     def test_interactive_indices_setter(self):
         lmp = LammpsASELibrary(

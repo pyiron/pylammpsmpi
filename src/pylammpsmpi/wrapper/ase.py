@@ -49,6 +49,8 @@ class LammpsASELibrary:
         self._prism: Any = None
         self._structure: Any = None
         self._cores = cores
+        # True if LAMMPS runs in this process, False if it runs in a worker
+        self._serial_library = library is None and cores == 1 and executor is None
         if disable_log_file and log_file is None:
             cmdargs = ["-screen", "none", "-log", "none"]
         else:
@@ -60,7 +62,7 @@ class LammpsASELibrary:
         if library is not None:
             self._interactive_library: Any = library
             self._cores = library.cores
-        elif self._cores == 1 and executor is None:
+        elif self._serial_library:
             lammps = importlib.import_module("lammps").lammps
             self._interactive_library = lammps(
                 cmdargs=cmdargs,
@@ -112,7 +114,7 @@ class LammpsASELibrary:
         positions_lammps = cast(
             Any, _vector_to_lammps(vector=positions, prism=self._prism)
         )
-        if self._cores == 1:
+        if self._serial_library:
             self._interactive_library.scatter_atoms(
                 "x", 1, 3, (len(positions_lammps) * c_double)(*positions_lammps)
             )
@@ -310,7 +312,7 @@ class LammpsASELibrary:
             raise ValueError(
                 f"Structure contains elements [{missing}], that are not present in the potential!"
             )
-        if self._cores == 1:
+        if self._serial_library:
             self._interactive_library.create_atoms(
                 n=len(structure),
                 atomid=None,
@@ -408,7 +410,7 @@ class LammpsASELibrary:
         elem_all = get_lammps_indicies_from_ase_indices(
             indices=indices, structure=self._structure, el_eam_lst=el_eam_lst
         )
-        if self._cores == 1:
+        if self._serial_library:
             self._interactive_library.scatter_atoms(
                 "type", 0, 1, (len(elem_all) * c_int)(*elem_all)
             )
@@ -430,7 +432,12 @@ class LammpsASELibrary:
         id_lst = np.array([id_lst[i] for i in range(len(self._structure))]) - 1
         id_lst = np.arange(len(id_lst))[np.argsort(id_lst)]
         ind = np.array([0, 3, 4, 3, 1, 5, 4, 5, 2])
-        ss = self._interactive_library.extract_compute("st", 1, 2)
+        if self._serial_library:
+            ss = self._interactive_library.extract_compute("st", 1, 2)
+        else:
+            ss = self._interactive_library.extract_compute(
+                "st", 1, 2, length=len(self._structure), width=6
+            )
         ss = np.array(
             [ss[i][j] for i in range(len(self._structure)) for j in range(6)]
         ).reshape(-1, 6)[id_lst]
